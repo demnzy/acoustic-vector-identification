@@ -53,3 +53,8 @@ Thumbs.db
 .gemini/
 .antigravity/
 .system_generated/
+
+# Local application documents (not part of repo)
+EPFL_E3_*
+*.docx
+*.tex

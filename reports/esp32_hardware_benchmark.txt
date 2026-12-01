@@ -1,0 +1,23 @@
+ESP32 Hardware Benchmark (VectorNet - Native MicroPython)
+============================================================
+Split Evaluated          : held-out test split (360 samples, 60 per class)
+Samples Tested           : 360
+PyTorch <-> ESP32 Parity : 360/360 (100.00%)
+Max Logit Diff (all)     : 0.000028
+PyTorch Test Accuracy    : 74.17%
+ESP32 Test Accuracy      : 74.17%
+Inference Latency (uPy)  : avg 310.30 ms (min 307.84 ms, max 311.81 ms)
+
+ESP32 Hardware Classification Report:
+                     precision    recall  f1-score   support
+
+        Ae. aegypti     0.7600    0.6333    0.6909        60
+     Ae. albopictus     0.7324    0.8667    0.7939        60
+     An. arabiensis     0.6167    0.6167    0.6167        60
+        An. gambiae     0.6833    0.6833    0.6833        60
+         C. pipiens     0.7619    0.8000    0.7805        60
+C. quinquefasciatus     0.9107    0.8500    0.8793        60
+
+           accuracy                         0.7417       360
+          macro avg     0.7442    0.7417    0.7408       360
+       weighted avg     0.7442    0.7417    0.7408       360
