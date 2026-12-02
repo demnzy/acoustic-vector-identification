@@ -58,3 +58,7 @@ Thumbs.db
 EPFL_E3_*
 *.docx
 *.tex
+
+# Local test & background capture artifacts
+data/background/
+firmware/micropython/test_clip_ref.bin

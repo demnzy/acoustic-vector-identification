@@ -121,31 +121,48 @@ python src/train.py --epochs 40 --batch-size 32 --lr 0.001
 python src/evaluate.py
 ```
 
-### 5. ESP32 Export & Hardware Benchmark
+### 5. Model v2 Training, Quantization & ESP32 Deployment
 
 ```bash
-# Export TFLite flatbuffer + Arduino C header
-python deployment/export_tflite.py
+# Build 28,000-clip 7-class dataset (6 mosquito species + Background)
+python src/build_v2_dataset.py --samples-per-class 4000
 
-# Export folded float32 weights for MicroPython
+# Train VectorNet v2 (48 -> 128 -> 96 -> 7)
+python src/train_v2.py --epochs 60
+
+# Verify plain-NumPy DSP against librosa across all 2,400 baseline clips
+python deployment/verify_dsp.py
+
+# Export sparse DSP tables (~12.3 KB) and per-channel INT8 weights (~21.4 KB)
+python deployment/export_dsp_tables.py
 python deployment/export_micropython.py
 
-# Run 360-sample held-out hardware benchmark over USB serial
+# Optional: TFLite flatbuffer + Arduino C header export & serial benchmark
+python deployment/export_tflite.py
 python deployment/benchmark_esp32.py --port COM10 --held-out-test --save-report reports/esp32_hardware_benchmark.txt
 ```
 
 ---
 
-## ESP32 Hardware Deployment
+## ESP32 Hardware Deployment & v2 Results
 
-`VectorNet` has been deployed and benchmarked on an ESP32 in two configurations:
+### Model Progression (Held-Out Clean Test Splits)
 
-| Runtime | Model Artifact | Latency (ESP32) | Held-Out Parity vs PyTorch | Held-Out Accuracy ($N=360$) |
+| Model | Dataset | Classes | Weight Size | 6-Species Acc | Overall Test Acc | Background Rejection |
+|---|---|---|---|---|---|---|
+| **VectorNet v1** (`48->128->64->6`) | 2,400 clips | 6 | 60.3 KB (FP32) | 74.17% ($N=360$) | 74.17% | N/A |
+| **VectorNet v2** (`48->128->96->7`) | 28,000 clips | 7 (+Background) | **21.4 KB (INT8)** | **78.61%** ($N=3,600$) | **81.48%** ($N=4,200$) | **98.67%** (99.25% F1) |
+
+### On-Chip ESP32 Benchmarks
+
+| Component / Runtime | Artifact | Latency (ESP32) | Parity vs PC | Notes |
 |---|---|---|---|---|
-| **Arduino C++ (`MicroTFLite`)** | `model.tflite` / `model.h` (~60.7 KB) | **3.08 ms** | Exact (`< 1e-4`) | 74.17% |
-| **Native MicroPython** | `vectornet_weights.bin` (~60.3 KB) | **310.3 ms** | **360/360 (100.0%)**, max diff `2.8e-5` | **74.17%** |
+| **On-Chip DSP (`ulab`)** | `dsp.py` + `dsp_tables.bin` (12.3 KB) | ~4.6 s / 0.625 s clip | Max diff `4.3e-4` | 505 sparse Mel weights, zero `librosa` |
+| **VectorNet v2 (`ulab` INT8)** | `vectornet_ulab.py` + `vectornet_weights.bin` (21.4 KB) | **14.0 ms** | **99.80%** (1,000 clips) | 121 KB free SRAM with DSP loaded |
+| **VectorNet v1 (`MicroTFLite` C++)** | `model.tflite` / `model.h` (60.7 KB) | **3.08 ms** | Exact (`< 1e-4`) | 46% Flash, 13% RAM |
+| **VectorNet v1 (Pure MicroPython)** | `main.py` (FP32) | 310.3 ms | 360/360 (100.0%) | Max diff `2.8e-5` |
 
-Full per-class hardware metrics are saved in `reports/esp32_hardware_benchmark.txt`.
+Live standalone inference runs directly on the ESP32 with an **INMP441** I2S MEMS microphone (`SCK=26`, `WS=25`, `SD=33`, `8 kHz` mono) via `firmware/micropython/live_classifier.py`. Full per-class reports are in `reports/v2_classification_report.txt` and `reports/esp32_hardware_benchmark.txt`.
 
 ---
 
@@ -155,13 +172,16 @@ Full per-class hardware metrics are saved in `reports/esp32_hardware_benchmark.t
 acoustic-vector-identification/
 ├── data/
 │   ├── processed/
-│   │   ├── features.csv                    # Extracted 48-dim feature table
-│   │   └── features.npz                    # Compressed tensors for DataLoader
+│   │   ├── features.csv                    # v1 48-dim feature table (2,400 clips)
+│   │   ├── features.npz                    # v1 compressed dataset
+│   │   └── features_v2.npz                 # v2 7-class dataset (28,000 clips)
 │   └── README.md
 ├── deployment/
+│   ├── benchmark_esp32.py                  # Serial hardware benchmark against PyTorch
+│   ├── export_dsp_tables.py                # Sparse Mel + Hann + DCT table exporter
+│   ├── export_micropython.py               # Per-channel INT8 weight exporter (VNQ8)
 │   ├── export_tflite.py                    # PyTorch -> TFLite flatbuffer + Arduino header
-│   ├── export_micropython.py               # Folded float32 weight exporter for MicroPython
-│   └── benchmark_esp32.py                  # Serial hardware benchmark against PyTorch
+│   └── verify_dsp.py                       # Plain-NumPy DSP parity verification
 ├── docs/
 │   ├── Meta Analysis Table - Oluwatobiloba Davies.pdf
 │   └── VectorSonic AI Problem Statement - Oluwatobiloba Davies.pdf
@@ -171,24 +191,37 @@ acoustic-vector-identification/
 │   │       ├── esp32_insect_classifier.ino # MicroTFLite ESP32 sketch
 │   │       └── model.h                     # Baked TFLite model + scaler constants
 │   └── micropython/
-│       ├── main.py                         # Native MicroPython VectorNet runner
-│       └── vectornet_weights.bin           # Folded float32 weights + scaler
+│       ├── dsp.py                          # On-chip 48-feature extraction (ulab)
+│       ├── dsp_tables.bin                  # Precomputed sparse DSP tables (12.3 KB)
+│       ├── live_classifier.py              # Standalone INMP441 -> DSP -> VectorNet runner
+│       ├── main.py                         # Serial-streaming VectorNet runner
+│       ├── record_wav.py                   # INMP441 8 kHz WAV recorder
+│       ├── test_dsp.py                     # On-chip DSP verification script
+│       ├── vectornet_ulab.py               # INT8 ulab VectorNet inference module
+│       └── vectornet_weights.bin           # Quantized INT8 v2 weights (21.4 KB)
 ├── models/
-│   ├── baseline_model.pth                  # Saved PyTorch checkpoint
-│   ├── model.tflite                        # Exported float32 TFLite flatbuffer
-│   ├── label_map.json                      # Species class index dictionary
-│   └── scaler_params.json                  # Standalone normalization statistics
+│   ├── baseline_model.pth                  # v1 PyTorch checkpoint
+│   ├── label_map.json                      # v1 class index map
+│   ├── model.tflite                        # v1 float32 TFLite flatbuffer
+│   ├── scaler_params.json                  # v1 normalization statistics
+│   ├── v2_label_map.json                   # v2 7-class index map
+│   ├── v2_model.pth                        # v2 PyTorch checkpoint
+│   └── v2_scaler_params.json               # v2 normalization statistics
 ├── reports/
-│   ├── classification_report.txt           # PyTorch test set metrics
-│   ├── confusion_matrix.png                # Confusion matrix plot
-│   └── esp32_hardware_benchmark.txt        # ESP32 360-sample hardware benchmark
+│   ├── classification_report.txt           # v1 PyTorch test metrics
+│   ├── confusion_matrix.png                # v1 confusion matrix plot
+│   ├── esp32_hardware_benchmark.txt        # v1 360-sample ESP32 benchmark
+│   └── v2_classification_report.txt        # v2 4,200-sample test metrics
 ├── src/
 │   ├── __init__.py
+│   ├── build_v2_dataset.py                 # 28,000-clip v2 dataset builder
 │   ├── dataset.py                          # Dataset splits & DataLoader
+│   ├── dsp_reference.py                    # Plain-NumPy 48-feature DSP reference
 │   ├── evaluate.py                         # Test set evaluation & confusion matrix
-│   ├── features.py                         # MFCC & spectral centroid extraction pipeline
+│   ├── features.py                         # Original librosa extraction pipeline
 │   ├── model.py                            # VectorNet PyTorch architecture
-│   └── train.py                            # Training loop & checkpointing
+│   ├── train.py                            # v1 training script
+│   └── train_v2.py                         # v2 training script (7 classes)
 ├── .gitignore
 ├── README.md
 └── requirements.txt
@@ -198,6 +231,6 @@ acoustic-vector-identification/
 
 ## Ongoing & Future Work
 
-- **Model v2:** Scale beyond 400 samples/class, add noise augmentation, and evaluate compact 1D/2D CNNs on Mel-spectrogram frames to improve separation between sibling *Anopheles* species.
-- **On-Chip Audio & Feature Pipeline:** Move live 8 kHz I2S microphone capture (`INMP441`) and FFT/MFCC extraction directly onto the ESP32 so the entire pipeline runs standalone on the microcontroller.
-- **INT8 Quantization & Duty Cycling:** Quantize v2 weights to `int8` and gate inference behind a lightweight wingbeat-band energy detector for battery/solar field operation.
+- **DSP Latency Optimization:** Port the Mel filterbank and rolloff loops to C / ESP-IDF (`esp-dsp`) to bring on-chip feature extraction under 200 ms.
+- **Spectrogram CNN (v3):** Evaluate a compact depthwise-separable 2D-CNN on Mel-spectrogram frames to further separate sibling *Anopheles* species (*An. arabiensis* vs *An. gambiae*).
+- **Field Acoustic Validation:** Collect live mosquito recordings with upgraded I2S MEMS sensors (`ICS-43434`) to measure optical-to-acoustic domain shift and fine-tune on real field audio.

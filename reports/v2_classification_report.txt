@@ -1,0 +1,20 @@
+VectorNet v2 Classification Report (28,000-clip dataset, 7 classes)
+====================================================================
+Architecture            : 48 -> 128 -> 96 -> 7 (19,783 params)
+Overall 7-Class Test Acc: 81.48% (N=4,200)
+6-Species Mosquito Acc  : 78.61% (vs v1 baseline: 74.17%)
+Background Rejection Acc: 98.67%
+
+                     precision    recall  f1-score   support
+
+        Ae. aegypti     0.7680    0.6950    0.7297       600
+     Ae. albopictus     0.8165    0.7933    0.8047       600
+     An. arabiensis     0.6618    0.6783    0.6700       600
+        An. gambiae     0.7747    0.7450    0.7596       600
+         C. pipiens     0.7885    0.8950    0.8384       600
+C. quinquefasciatus     0.8980    0.9100    0.9040       600
+         Background     0.9983    0.9867    0.9925       600
+
+           accuracy                         0.8148      4200
+          macro avg     0.8151    0.8148    0.8141      4200
+       weighted avg     0.8151    0.8148    0.8141      4200
